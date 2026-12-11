@@ -65,6 +65,13 @@
     border-radius: 16px; padding: 20px; }
   .setup p { color: var(--muted); font-size: 14px; line-height: 1.5; }
   .setup input { width: 100%; margin-bottom: 10px; }
+  .pts { background: #0d2f26; color: var(--accent2); border-radius: 999px; padding: 4px 12px;
+    font-size: 14px; font-weight: 700; white-space: nowrap; }
+  .datebar { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+  .datebar input[type=date] { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; font-size: 16px; color-scheme: dark; }
+  .datebar .tag { font-size: 12px; color: var(--muted); }
+  .datebar .tag.past { color: var(--accent); font-weight: 600; }
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--danger);
     color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; display: none; max-width: 90%; }
 </style>
@@ -96,6 +103,7 @@ let state = { members: [], chores: [], completions: [] };
 
 const pad = n => String(n).padStart(2, "0");
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+let viewDate = todayStr();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 
 function toast(msg) {
@@ -151,11 +159,12 @@ async function load() {
 
 function render() {
   const today = todayStr();
-  const doneToday = new Set(state.completions.filter(x => x.done_on === today).map(x => x.chore_id));
+  const isToday = viewDate === today;
+  const doneToday = new Set(state.completions.filter(x => x.done_on === viewDate).map(x => x.chore_id));
   const counts = {};
   state.completions.forEach(x => counts[x.chore_id] = (counts[x.chore_id] || 0) + 1);
 
-  const dateLabel = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const dateLabel = new Date(viewDate + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   const totalChores = state.chores.length;
 
   let html = `
@@ -165,7 +174,12 @@ function render() {
     <div class="stats">
       <div class="stat"><div class="n">${state.members.length}</div><div class="l">Members</div></div>
       <div class="stat"><div class="n">${totalChores}</div><div class="l">Chores</div></div>
-      <div class="stat hl"><div class="n">${doneToday.size}/${totalChores}</div><div class="l">Done today</div></div>
+      <div class="stat hl"><div class="n">${doneToday.size}/${totalChores}</div><div class="l">${isToday ? "Done today" : "Done that day"}</div></div>
+    </div>
+    <div class="datebar">
+      <input type="date" id="viewDate" value="${viewDate}" max="${today}">
+      <span class="tag ${isToday ? "" : "past"}">${isToday ? "Logging for today" : "Logging for a past date"}</span>
+      ${isToday ? "" : `<button class="btn small" id="backToday" type="button">Back to today</button>`}
     </div>
     <form class="add-member" id="addMember">
       <input type="text" id="memberName" placeholder="Add family member" autocomplete="off" maxlength="40">
@@ -179,14 +193,18 @@ function render() {
     for (const m of state.members) {
       const mine = state.chores.filter(c => c.member_id === m.id);
       const done = mine.filter(c => doneToday.has(c.id)).length;
+      const points = mine.reduce((sum, c) => sum + (counts[c.id] || 0), 0);
       html += `
         <div class="card">
           <div class="card-head">
             <div class="who">
               <div class="avatar">${esc(m.name.trim().charAt(0).toUpperCase())}</div>
-              <div><b>${esc(m.name)}</b><div class="progress">${done}/${mine.length} done today</div></div>
+              <div><b>${esc(m.name)}</b><div class="progress">${done}/${mine.length} done ${isToday ? "today" : "that day"}</div></div>
             </div>
-            <button class="ghost" data-del-member="${m.id}">Remove</button>
+            <div style="display:flex;align-items:center;gap:4px">
+              <span class="pts" title="Total points (all-time completions)">${points} pts</span>
+              <button class="ghost" data-del-member="${m.id}">Remove</button>
+            </div>
           </div>`;
       for (const c of mine) {
         const isDone = doneToday.has(c.id);
@@ -214,6 +232,14 @@ function render() {
 }
 
 function bind() {
+  const dp = document.getElementById("viewDate");
+  dp.onchange = () => {
+    if (!dp.value) return;
+    viewDate = dp.value > todayStr() ? todayStr() : dp.value;
+    render();
+  };
+  const bt = document.getElementById("backToday");
+  if (bt) bt.onclick = () => { viewDate = todayStr(); render(); };
   document.getElementById("addMember").onsubmit = async e => {
     e.preventDefault();
     const inp = document.getElementById("memberName");
@@ -230,7 +256,7 @@ function bind() {
     load();
   });
   document.querySelectorAll("[data-toggle]").forEach(cb => cb.onchange = async () => {
-    const id = cb.dataset.toggle, today = todayStr();
+    const id = cb.dataset.toggle, today = viewDate;
     if (cb.checked) {
       state.completions.push({ chore_id: id, done_on: today });
       render();
